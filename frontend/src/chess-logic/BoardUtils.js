@@ -11,6 +11,9 @@ export function initialBoard() {
                 piece = { type: pieces[col], color };
             }
 
+            // The id stays with a piece for the whole game so its moves can be animated
+            if (piece) piece.id = `${color}-${row}-${col}`;
+
             return {
                 row,
                 col,

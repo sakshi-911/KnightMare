@@ -1,126 +1,96 @@
+import { initialBoard, pieceSymbol } from "./BoardUtils";
 
-import { pieceSymbol } from "./BoardUtils";
+const PIECE_TYPES = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 
+// Plays a move that is already known to be legal. Nothing passed in is changed.
+export function makeMove(board, from, to, castlingRights, promotion = 'queen') {
+  const newBoard = board.map(row => row.map(sq => ({ ...sq, isSelected: false })));
+  const piece = newBoard[from.row][from.col].piece;
+  let captured = newBoard[to.row][to.col].piece;
 
-
-export function makeMove(board, from, to, castlingRights, setCastlingRights, setEnPassantTarget,onCapture) {
-    const newBoard = board.map(row => row.map(sq => ({...sq})));
-    const piece = newBoard[from.row][from.col].piece;
-
-    const newCastlingRights = {...castlingRights}; // copyy of current rights
-  
-     // Handle capture
-    if (to.piece) {
-      if (typeof onCapture === 'function') {
-        onCapture(to.piece);
-      }
-    }
-    // Handle castling
-    if (piece.type === 'king' && Math.abs(from.col - to.col) === 2) {
-        const isKingside = to.col > from.col;
-        const rookFromCol = isKingside ? 7 : 0;
-        const rookToCol = isKingside ? 5 : 3;
-        
-        newBoard[to.row][rookToCol].piece = newBoard[from.row][rookFromCol].piece;
-        newBoard[from.row][rookFromCol].piece = null;
-    }
-  
-    // Handle en passant capture
-    if (piece.type === 'pawn' && from.col !== to.col && !newBoard[to.row][to.col].piece) {
-        newBoard[from.row][to.col].piece = null;
-    }
-  
-    // Update piece position
-    newBoard[to.row][to.col].piece = piece;
-    newBoard[from.row][from.col].piece = null;
-  
-    // Update castling rights if needed
-    if (piece.type === 'king' || piece.type === 'rook') {
-      updateCastlingRights(piece, from, newCastlingRights);
-      // Update the state with the new rights
-      setCastlingRights(newCastlingRights);
-    }
-    
-    // Handle pawn special cases
-    if (piece.type === 'pawn') {
-        if (Math.abs(from.row - to.row) === 2) {
-            setEnPassantTarget({ col: from.col, row: (from.row + to.row) / 2 });
-        } else {
-            setEnPassantTarget(null);
-        }
-    }
-  
-    return newBoard;
-}
-
-export function updateCastlingRights(piece, from, castlingRights) {
-  const color = piece.color;
-  
-  if (piece.type === 'king') {
-    castlingRights[color].K = false;
-    castlingRights[color].Q = false;
-  } else if (piece.type === 'rook') {
-    if (from.col === 0) castlingRights[color].Q = false;
-    if (from.col === 7) castlingRights[color].K = false;
+  // Castling: the rook jumps over the king
+  if (piece.type === 'king' && Math.abs(from.col - to.col) === 2) {
+    const isKingside = to.col > from.col;
+    const rookFrom = newBoard[from.row][isKingside ? 7 : 0];
+    newBoard[from.row][isKingside ? 5 : 3].piece = rookFrom.piece;
+    rookFrom.piece = null;
   }
+
+  // En passant: the captured pawn is beside the start square, not on the target
+  if (piece.type === 'pawn' && from.col !== to.col && !captured) {
+    captured = newBoard[from.row][to.col].piece;
+    newBoard[from.row][to.col].piece = null;
+  }
+
+  const promotes = piece.type === 'pawn' && (to.row === 0 || to.row === 7);
+  newBoard[to.row][to.col].piece = promotes ? { ...piece, type: promotion } : piece;
+  newBoard[from.row][from.col].piece = null;
+
+  const isDoubleStep = piece.type === 'pawn' && Math.abs(from.row - to.row) === 2;
+  return {
+    board: newBoard,
+    captured,
+    castlingRights: updateCastlingRights(castlingRights, piece, from, to),
+    enPassantTarget: isDoubleStep ? { row: (from.row + to.row) / 2, col: from.col } : null,
+  };
 }
 
+export function updateCastlingRights(castlingRights, piece, from, to) {
+  const rights = { white: { ...castlingRights.white }, black: { ...castlingRights.black } };
+  if (piece.type === 'king') rights[piece.color] = { K: false, Q: false };
 
-export function boardToFEN(board, currentPlayer, halfmoveClock, fullmoveNumber) {
-  let fen = '';
-  for (let row = 0; row < 8; row++) {
-    let emptyCount = 0;
-    for (let col = 0; col < 8; col++) {
-      let piece = board[row][col].piece;
+  // A right is lost when a rook leaves its corner or is captured there
+  for (const { row, col } of [from, to]) {
+    const color = row === 7 ? 'white' : row === 0 ? 'black' : null;
+    if (color && col === 0) rights[color].Q = false;
+    if (color && col === 7) rights[color].K = false;
+  }
+  return rights;
+}
+
+const squareName = ({ row, col }) => String.fromCharCode(97 + col) + (8 - row);
+
+export function boardToFEN(board, currentPlayer, castlingRights, enPassantTarget, halfmoveClock = 0, fullmoveNumber = 1) {
+  const rows = board.map(row => {
+    let text = '';
+    let empty = 0;
+    for (const { piece } of row) {
       if (!piece) {
-        emptyCount++;
-      } else {
-        if (emptyCount > 0) {
-          fen += emptyCount;
-          emptyCount = 0;
-        }
-        const symbol = pieceSymbol(piece.type, piece.color);
-        fen += symbol;
+        empty++;
+        continue;
       }
+      if (empty) text += empty;
+      empty = 0;
+      text += pieceSymbol(piece.type, piece.color);
     }
-    if (emptyCount > 0) {
-      fen += emptyCount;
-    }
-    if (row < 7) fen += '/';
-  }
-  fen += ` ${currentPlayer === 'white' ? 'w' : 'b'} KQkq - ${halfmoveClock} ${fullmoveNumber}`;
-  return fen;
+    return empty ? text + empty : text;
+  });
+  const { white, black } = castlingRights;
+  const castling =
+    (white.K ? 'K' : '') + (white.Q ? 'Q' : '') + (black.K ? 'k' : '') + (black.Q ? 'q' : '');
+  return [
+    rows.join('/'),
+    currentPlayer === 'white' ? 'w' : 'b',
+    castling || '-',
+    enPassantTarget ? squareName(enPassantTarget) : '-',
+    halfmoveClock,
+    fullmoveNumber,
+  ].join(' ');
 }
-
 
 export function fenToBoard(fen) {
-  const [boardStr, turn, castling, enPassant, halfmoveClock, fullmoveNumber] = fen.split(' ');
-  const rows = boardStr.split('/');
-  const newBoard = initialBoard.map(row => row.map(square => ({ ...square, piece: null })));
-
-  rows.forEach((row, rowIndex) => {
-    let colIndex = 0;
-    for (let i = 0; i < row.length; i++) {
-      const char = row[i];
-      if (isNaN(char)) {
-        let color = char === char.toUpperCase() ? 'white' : 'black';
-        let type;
-        switch (char.toLowerCase()) {
-          case 'k': type = 'king'; break;
-          case 'q': type = 'queen'; break;
-          case 'r': type = 'rook'; break;
-          case 'b': type = 'bishop'; break;
-          case 'n': type = 'knight'; break;
-          case 'p': type = 'pawn'; break;
-          default: colIndex++; continue;
-        }
-        newBoard[rowIndex][colIndex].piece = { type: type, color: color };
-        colIndex++;
-      } else {
-        colIndex += parseInt(char);
+  const board = initialBoard().map(row => row.map(square => ({ ...square, piece: null })));
+  fen.split(' ')[0].split('/').forEach((text, row) => {
+    let col = 0;
+    for (const char of text) {
+      if (/\d/.test(char)) {
+        col += Number(char);
+        continue;
       }
+      const color = char === char.toUpperCase() ? 'white' : 'black';
+      board[row][col].piece = { type: PIECE_TYPES[char.toLowerCase()], color };
+      col++;
     }
   });
-
-  return newBoard;
+  return board;
 }

@@ -17,6 +17,12 @@ app.use(cookieParser());
 app.use("/api/auth", authRoutes);
 app.use("/api/games", gameRoutes);
 
+// Rejected uploads and malformed requests
+app.use((err, req, res, next) => {
+  const message = err.code === "LIMIT_FILE_SIZE" ? "Images can be up to 5 MB." : err.message;
+  res.status(err.status || 400).json({ success: false, message });
+});
+
 connectDB();
 connectCloudinary();
 // process.on("uncaughtException", (err) => { process.exit(1);});

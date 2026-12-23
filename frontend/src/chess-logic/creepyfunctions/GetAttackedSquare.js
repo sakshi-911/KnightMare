@@ -19,7 +19,6 @@ function GetRawMoves(board, piece, position) {
     const moves = [];
     const isOnBoard = (row, col) => row >= 0 && row < 8 && col >= 0 && col < 8;
     const isEmpty = (row, col) => isOnBoard(row, col) && !board[row][col].piece;
-    const isEnemy = (row, col) => isOnBoard(row, col) && board[row][col].piece?.color !== color;
 
     // Helper function for sliding pieces
     const addSlidingMoves = (directions) => {
@@ -36,7 +35,7 @@ function GetRawMoves(board, piece, position) {
     };
 
     switch(type) {
-        case 'pawn':
+        case 'pawn': {
             const dir = color === 'white' ? -1 : 1;
             // Pawn captures
             [[dir, -1], [dir, 1]].forEach(([dx, dy]) => {
@@ -47,6 +46,7 @@ function GetRawMoves(board, piece, position) {
                 }
             });
             break;
+        }
 
         case 'knight':
             [[2,1],[2,-1],[-2,1],[-2,-1],[1,2],[1,-2],[-1,2],[-1,-2]].forEach(([dx, dy]) => {
