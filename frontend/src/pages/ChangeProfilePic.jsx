@@ -1,112 +1,44 @@
-import React, { useState, useContext } from "react";
-import axios from "axios";
+import { useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { toast } from "react-toastify";
-import "react-toastify/dist/ReactToastify.css";
+import FormPage from "../components/FormPage";
 import { commoncontext } from "../contexts/commoncontext";
-import { useNavigate } from "react-router";
-import { FaCamera } from "react-icons/fa";
+import { useSubmit } from "../hooks/useSubmit";
+import { api } from "../utils/api";
 
 const ChangeProfilePic = () => {
-    const Navigate = useNavigate();
-  const { backendUrl, token, user ,setUser } = useContext(commoncontext);
+  const { user, setUser } = useContext(commoncontext);
+  const navigate = useNavigate();
   const [image, setImage] = useState(null);
-  const [previewImage, setPreviewImage] = useState(null);
+  const [preview, setPreview] = useState(null);
+  useEffect(() => {
+    if (!image) return;
+    const url = URL.createObjectURL(image);
+    setPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
 
-  const handleImageChange = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      setImage(file);
-      setPreviewImage(URL.createObjectURL(file));
-    }
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    if (!image) {
-      toast.error("Please select an image to upload.");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("image1", image);
-    formData.append("email", user.email);
-
-    try {
-      const response = await axios.post(`${backendUrl}/api/auth/uploadProfilePic`, formData, {
-        headers: {
-          "Content-Type": "multipart/form-data",
-          token: token,
-        },
-      });
-
-      if (response.data.success) {
-        toast.success("Profile picture updated successfully!");
-        setImage(null);
-        setPreviewImage(null);
-        setUser(response.data.user);
-        Navigate('/profile')
-      } else {
-        toast.error(response.data.message || "Failed to update profile picture.");
-      }
-    } catch (error) {
-      console.error("Error uploading profile picture:", error);
-      toast.error("An error occurred. Please try again.");
-    }
-  };
+  const { busy, error, submit } = useSubmit(async () => {
+    const form = new FormData();
+    form.append("image1", image);
+    const { data } = await api.post("/auth/uploadProfilePic", form);
+    setUser(data.user);
+    toast.success("Profile picture updated.");
+    navigate("/settings");
+  });
 
   return (
-    <div
-      style={{
-        backgroundImage: "url('/chessfloor2.jpg')",
-        backgroundSize: "cover",
-        backgroundPosition: "center",
-        backgroundRepeat: "no-repeat",
-      }}
-      className="flex justify-center items-center min-h-screen bg-black text-white"
-    >
-      <div className="w-80 p-5 shadow-lg rounded-lg backdrop-blur-lg relative" style={{ marginTop: '-10%' }}>
-        <h2 className="text-2xl font-semibold pb-2 text-center text-white neon-text">Change Profile Picture</h2>
-        <form className="mt-3" onSubmit={handleSubmit}>
-          {/* Image Upload */}
-          <div className="mb-3">
-            <label htmlFor="profilePicture" className="cursor-pointer">
-              <div className="w-40 h-40 bg-gray-800 border border-gray-700 rounded-full flex mx-auto justify-center items-center">
-                {previewImage ? (
-                  <img
-                    src={previewImage}
-                    alt="Preview"
-                    className="w-full h-full object-cover rounded-md"
-                  />
-                ) : (
-                  <div className="flex flex-col items-center">
-                  <FaCamera className="text-gray-400 text-3xl mb-2" />
-                  <span className="text-gray-400 text-sm">Click to choose file</span>
-                </div>
-                )}
-              </div>
-              <input
-                type="file"
-                id="profilePicture"
-                name="profilePicture"
-                onChange={handleImageChange}
-                className="hidden"
-                accept="image/*"
-                required
-              />
-            </label>
-          </div>
-
-          {/* Submit Button */}
-          <button
-            type="submit"
-            className="mt-2 w-full py-2 font-bold bg-red-600 hover:bg-red-500 rounded-md text-white font-semibold shadow-md"
-          >
-            Upload
-          </button>
-        </form>
-      </div>
-    </div>
+    <FormPage title="Profile picture">
+      <form onSubmit={submit} className="grid gap-6">
+        <img src={preview || user.profilePicture} alt="Preview" className="size-40 rounded-full object-cover bg-raised" />
+        <label className="btn has-focus-visible:outline-2 has-focus-visible:outline-moon">
+          {image ? "Choose another image" : "Choose an image"}
+          <input type="file" className="sr-only" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" onChange={(event) => setImage(event.target.files[0] || image)} />
+        </label>
+        {error && <p role="alert" className="text-bad">{error}</p>}
+        <button type="submit" className="btn btn-primary" disabled={busy || !image}>{busy ? "Uploading" : "Save picture"}</button>
+      </form>
+    </FormPage>
   );
 };
 

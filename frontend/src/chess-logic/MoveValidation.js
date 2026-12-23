@@ -2,14 +2,14 @@ import  FindKing from "./creepyfunctions/FindKing";
 import GetAttackedSquares from "./creepyfunctions/GetAttackedSquare";
 // move validation 
 export function validateMove(board, start, end, currentPlayer, castlingRights, enPassantTarget) {
+    if (start.piece?.color !== currentPlayer) return false;
     // Reuse the logic from ShowLegalMoves
     const legalMoves = ShowLegalMoves(
         board,
         start.piece,
         { row: start.row, col: start.col },
         castlingRights,
-        enPassantTarget,
-        currentPlayer
+        enPassantTarget
     );
     
     return legalMoves.some(move => 
@@ -24,11 +24,10 @@ export function ShowLegalMoves(
     selectedPiece, 
     piece_square, 
     castlingRights, 
-    enPassantTarget = null, 
-    checkForChecks = true
+    enPassantTarget = null
 ) {
     const legal_moves = [];
-    const {type: piece_name, color: piece_color, hasMoved} = selectedPiece;
+    const {type: piece_name, color: piece_color} = selectedPiece;
     const {row: x, col: y} = piece_square;
     const dir = piece_color === "white" ? -1 : 1;
     const enemyColor = piece_color === "white" ? "black" : "white";
@@ -39,53 +38,9 @@ export function ShowLegalMoves(
     const isEnemy = (row, col) => isOnBoard(row, col) && board[row][col].piece?.color === enemyColor;
     const isAlly = (row, col) => isOnBoard(row, col) && board[row][col].piece?.color === piece_color;
 
-    // Get enemy attacked squares if checking for checks
-    const enemyAttackedSquares = checkForChecks ? GetAttackedSquares(board, enemyColor) : [];
-
-    // Check if square is safe (not attacked by enemy)
-    const isSquareSafe = (row, col) => !enemyAttackedSquares.some(s => s.row === row && s.col === col);
-
-    // Check if path is clear between two squares (excluding start/end)
-    const isPathClear = (startRow, startCol, endRow, endCol) => {
-        const dx = Math.sign(endRow - startRow);
-        const dy = Math.sign(endCol - startCol);
-        let currRow = startRow + dx;
-        let currCol = startCol + dy;
-        
-        while (currRow !== endRow || currCol !== endCol) {
-            if (!isEmpty(currRow, currCol)) return false;
-            currRow += dx;
-            currCol += dy;
-        }
-        return true;
-    };
-
-    // Check if piece is pinned
-    const isPinned = () => {
-        if (!checkForChecks) return false;
-        
-        const kingPos = FindKing(board, piece_color);
-        if (!kingPos) return false;
-        
-        // Temporarily remove the piece
-        const tempPiece = board[x][y].piece;
-        board[x][y].piece = null;
-        
-        // Check if king is in check without this piece
-        const tempAttacked = GetAttackedSquares(board, enemyColor);
-        const isKingAttacked = tempAttacked.some(
-            s => s.row === kingPos.row && s.col === kingPos.col
-        );
-        
-        // Restore the piece
-        board[x][y].piece = tempPiece;
-        
-        return isKingAttacked;
-    };
-
     // Generate moves for each piece type
     switch(piece_name) {
-        case "pawn":
+        case "pawn": {
             // Single move forward
             if (isEmpty(x + dir, y)) {
                 addMoveIfLegal(x + dir, y);
@@ -116,8 +71,9 @@ export function ShowLegalMoves(
                 }
             }
             break;
+        }
 
-        case "knight":
+        case "knight": {
             const knightMoves = [
                 [2, 1], [2, -1], [-2, 1], [-2, -1],
                 [1, 2], [1, -2], [-1, 2], [-1, -2]
@@ -132,83 +88,63 @@ export function ShowLegalMoves(
                 }
             }
             break;
+        }
 
-        case "bishop":
+        case "bishop": {
             const bishopDirections = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
             slideMoves(bishopDirections);
             break;
+        }
 
-        case "rook":
+        case "rook": {
             const rookDirections = [[1, 0], [-1, 0], [0, 1], [0, -1]];
             slideMoves(rookDirections);
             break;
+        }
 
-        case "queen":
+        case "queen": {
             const queenDirections = [
                 [1, 0], [-1, 0], [0, 1], [0, -1],
                 [1, 1], [1, -1], [-1, 1], [-1, -1]
             ];
             slideMoves(queenDirections);
             break;
-
-            case "king":
-    // Normal king moves
-    const kingMoves = [
-        [1, 0], [-1, 0], [0, 1], [0, -1],
-        [1, 1], [1, -1], [-1, 1], [-1, -1]
-    ];
-    
-    // Get all squares attacked by enemy
-    const enemyAttacks = GetAttackedSquares(board, enemyColor);
-    
-    for (const [dx, dy] of kingMoves) {
-        const newX = x + dx;
-        const newY = y + dy;
-        
-        if (isOnBoard(newX, newY)) {
-            // Check if square is under attack
-            const isSquareAttacked = enemyAttacks.some(sq => 
-                sq.row === newX && sq.col === newY
-            );
-            
-            // Only allow move if square is not under attack and not occupied by ally
-            if (!isAlly(newX, newY) && !isSquareAttacked) {
-                legal_moves.push({row: newX, col: newY});
-            }
         }
-    }
-    
-    // Castling - only if not in check
-    if (checkForChecks && !hasMoved && !enemyAttacks.some(sq => sq.row === x && sq.col === y)) {
-        const castleSide = {
-            'K': {rookCol: 7, newKingCol: 6, squaresBetween: [5, 6]},
-            'Q': {rookCol: 0, newKingCol: 2, squaresBetween: [1, 2, 3]}
-        };
 
-        for (const [side, data] of Object.entries(castleSide)) {
-            if (castlingRights[piece_color][side]) {
-                const rookSquare = board[x][data.rookCol];
-                
-                if (rookSquare.piece?.type === 'rook' && !rookSquare.piece.hasMoved) {
-                    // Check path is clear and safe
-                    const pathClear = isPathClear(y, data.rookCol);
-                    const pathSafe = data.squaresBetween.every(col => 
-                        isEmpty(x, col) && 
-                        !enemyAttacks.some(sq => sq.row === x && sq.col === col)
-                    );
-                    
-                    if (pathClear && pathSafe) {
-                        addMoveIfLegal(x, data.newKingCol, {
-                            isCastle: true,
-                            rookFrom: {row: x, col: data.rookCol},
-                            rookTo: {row: x, col: side === 'K' ? 5 : 3}
-                        });
-                    }
+        case "king": {
+            const kingMoves = [
+                [1, 0], [-1, 0], [0, 1], [0, -1],
+                [1, 1], [1, -1], [-1, 1], [-1, -1]
+            ];
+            for (const [dx, dy] of kingMoves) {
+                if (isOnBoard(x + dx, y + dy) && !isAlly(x + dx, y + dy)) {
+                    addMoveIfLegal(x + dx, y + dy);
                 }
             }
+
+            // Castling: the squares between king and rook must be empty, and the
+            // king may not start on, cross or land on an attacked square
+            const castleSides = {
+                K: { rookCol: 7, empty: [5, 6], kingPath: [4, 5, 6], target: 6 },
+                Q: { rookCol: 0, empty: [1, 2, 3], kingPath: [4, 3, 2], target: 2 }
+            };
+            const homeRow = piece_color === "white" ? 7 : 0;
+            if (x !== homeRow || y !== 4) break;
+            const sides = Object.keys(castleSides).filter(side => castlingRights[piece_color][side]);
+            if (sides.length === 0) break;
+
+            const enemyAttacks = GetAttackedSquares(board, enemyColor);
+            const isAttacked = (col) => enemyAttacks.some(s => s.row === x && s.col === col);
+            for (const side of sides) {
+                const { rookCol, empty, kingPath, target } = castleSides[side];
+                const rook = board[x][rookCol].piece;
+                if (rook?.type === "rook" && rook.color === piece_color &&
+                    empty.every(col => isEmpty(x, col)) && !kingPath.some(isAttacked)) {
+                    legal_moves.push({ row: x, col: target, isCastle: true });
+                }
+            }
+            break;
         }
-    }
-    break;
     }
 
     return legal_moves;
@@ -233,27 +169,17 @@ export function ShowLegalMoves(
         }
     }
 
-    // Add move if it doesn't leave king in check
+    // Play the move on a copy and keep it only if our own king is not attacked afterwards
     function addMoveIfLegal(row, col, specialMove = null) {
-        if (!checkForChecks || !isPinned()) {
-            legal_moves.push({row, col, ...specialMove});
-            return;
-        }
-
-        // For pinned pieces, only allow moves that maintain the pin
-        const tempBoard = JSON.parse(JSON.stringify(board));
+        const tempBoard = board.map(r => r.map(sq => ({ piece: sq.piece })));
         tempBoard[row][col].piece = tempBoard[x][y].piece;
         tempBoard[x][y].piece = null;
-        
+        if (specialMove?.isEnPassant) tempBoard[x][col].piece = null;
+
         const kingPos = FindKing(tempBoard, piece_color);
-        if (kingPos) {
-            const stillAttacked = GetAttackedSquares(tempBoard, enemyColor)
-                .some(s => s.row === kingPos.row && s.col === kingPos.col);
-            
-            if (!stillAttacked) {
-                legal_moves.push({row, col, ...specialMove});
-            }
-        }
+        const inCheck = kingPos && GetAttackedSquares(tempBoard, enemyColor)
+            .some(s => s.row === kingPos.row && s.col === kingPos.col);
+        if (!inCheck) legal_moves.push({ row, col, ...specialMove });
     }
 }
 

@@ -1,17 +1,37 @@
 
 # ♞ Knightmare Chess
 
-Knightmare Chess is a creative twist on the classic game of chess, combining strategic gameplay with fantasy elements.
+Play chess against Stockfish in a moonlit, haunted world, review your games move by move and climb the leaderboard.
+
+## ✨ Features
+
+- Full chess rules: castling, en passant, promotion, checkmate, stalemate and every kind of draw
+- Three strengths, 5, 10 or 15 minute clocks, and either colour
+- Drag, tap or keyboard moves
+- Game analysis with blunders, an evaluation graph and the better move
+- Accounts with email or Google, saved games, streaks and a leaderboard
 
 ## 🛠️ Tech Stack
 
-| Layer         | Technology                        |
-|---------------|-----------------------------------|
-| Frontend      | React with Vite                   |
-| Backend       | Node.js / Express                 |
-| Game Engine   | Custom JS logic                   |
-| AI Algorithm  | Minimax with Alpha-Beta pruning   |
-| Database      | MongoDB                           |
+| Layer       | Technology                                     |
+|-------------|------------------------------------------------|
+| Frontend    | React, Vite, Tailwind CSS, Framer Motion       |
+| Backend     | Node.js, Express                               |
+| Rules       | Custom JavaScript (`frontend/src/chess-logic`) |
+| Opponent    | Stockfish in a Web Worker                      |
+| Database    | MongoDB                                        |
+| Services    | Google sign-in, Cloudinary, Gmail              |
+
+## 🚀 Run it locally
+
+You need Node.js 20 or newer and MongoDB running.
+
+1. In `backend` and in `frontend`, copy `.env.example` to `.env` and fill it in.
+2. In `backend`, run `npm install`, then `npm start`.
+3. In `frontend`, run `npm install`, then `npm run dev`, and open http://localhost:5173.
+
+For Google sign-in, add `http://localhost:5173` to the client's Authorised JavaScript origins in Google Cloud Console.
+Without the Cloudinary and Gmail values everything works except picture uploads and emails.
 
 ## 📸 Screenshots
 Home Page
@@ -36,7 +56,6 @@ User Login/Signup
 - 💬 multiplayer mode
 - 🧱 Custom board themes and skins
 - 🧑‍🎨 Avatar customization
-- custom rules
-- AI analysis
+- Custom rules
 
 > 💡 _"In Knightmare Chess, the battlefield is yours to bend."_  

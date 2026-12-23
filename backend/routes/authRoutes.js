@@ -4,6 +4,7 @@ import {
   registerUser,
   loginUser,
   getUser,
+  changeUsername,
   deactivateAccount,
   forgotPassword,
   resetPassword,
@@ -14,17 +15,15 @@ import {
 } from '../controllers/userController.js';
 import authenticateUser from '../middleware/authMiddleware.js';
 const userRouter = express.Router();
-userRouter.post('/uploadProfilePic',upload.single('image1'),uploadProfilePic)
+userRouter.post('/uploadProfilePic', authenticateUser, upload.single('image1'),uploadProfilePic)
 userRouter.post('/register', registerUser);
 userRouter.post('/login', loginUser);
 userRouter.post('/googlelogin',googleLogin);
 userRouter.post('/forgotpassword',forgotPassword);
 userRouter.post('/resetpassword',resetPassword);
 userRouter.get('/leaderboard',authenticateUser, getLeaderboard);
-userRouter.get('/user', getUser);
+userRouter.get('/user', authenticateUser, getUser);
 userRouter.post('/deactivateAccount', authenticateUser, deactivateAccount);
-userRouter.post('/sendFeedback',sendFeedback);
+userRouter.post('/sendFeedback', authenticateUser, sendFeedback);
+userRouter.post('/username', authenticateUser, changeUsername);
 export default userRouter;
-
-
-

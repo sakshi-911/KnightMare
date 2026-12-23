@@ -1,100 +1,45 @@
-import React, { useContext, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import axios from "axios";
+import { useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "react-toastify";
-import { commoncontext } from "../contexts/commoncontext";
+import FormPage from "../components/FormPage";
+import { useSubmit } from "../hooks/useSubmit";
+import { api } from "../utils/api";
 
 const ResetPassword = () => {
-  const [searchParams] = useSearchParams();
-  const token = searchParams.get("token");
+  const [params] = useSearchParams();
+  const token = params.get("token");
   const navigate = useNavigate();
-  const { setToken, setUser,user ,showNavbar , setShowNavbar } = useContext(commoncontext);
-       setShowNavbar(true);
+  const [form, setForm] = useState({ password: "", confirm: "" });
+  const change = ({ target }) => setForm({ ...form, [target.name]: target.value });
 
-  const [formData, setFormData] = useState({
-    password: "",
-    confirmPassword: "",
+  const { busy, error, submit } = useSubmit(async () => {
+    if (form.password !== form.confirm) throw new Error("The passwords don't match.");
+    await api.post("/auth/resetpassword", { token, password: form.password });
+    toast.success("Password changed. Log in with the new one.");
+    navigate("/login");
   });
-  const backendUrl = import.meta.env.VITE_BACKEND_URL;
-  const handleChange = (e) => {
-    const { name, value } = e.target;
-    setFormData({
-      ...formData,
-      [name]: value,
-    });
-  };
 
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    if (!formData.password || !formData.confirmPassword) {
-      toast.error("Both password fields are required!");
-      return;
-    }
-    if (formData.password !== formData.confirmPassword) {
-      toast.error("Passwords do not match!");
-      return;
-    }
-    try {
-      const response = await axios.post(`${backendUrl}/api/auth/resetpassword`, {
-        token,
-        password: formData.password,
-      });
-
-      if (response.data.success) {
-        toast.success("Password reset successfully! Please log in.");
-        navigate("/login");
-      } else {
-        toast.error(response.data.message || "Password reset failed.");
-      }
-    } catch (error) {
-      toast.error(error.response?.data?.message || "An error occurred.");
-    }
-  };
-
+  if (!token) {
+    return (
+      <FormPage title="Link not valid" intro="Open the link from your email, or ask for a new one.">
+        <Link to="/forgotpassword" className="btn btn-primary">Get a new link</Link>
+      </FormPage>
+    );
+  }
   return (
-    <div
-    style={{
-      backgroundImage: "url('chessfloor2.jpg')",
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-    }}
-    className="flex justify-center items-center min-h-screen bg-black text-white"
-  >
-    <div className="w-80 p-5 shadow-lg rounded-lg backdrop-blur-lg relative" style={{ marginTop: '-10%' }}>
-      <h2 className="text-3xl font-semibold pb-2 text-center text-white neon-text">Reset Password</h2>
-      <form className="mt-3" onSubmit={handleResetPassword}>
-        <div className="mb-3">
-          <input
-            type="password"
-            name="password"
-            value={formData.password}
-            onChange={handleChange}
-            className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-white-500"
-            placeholder="Enter New Password"
-            required
-          />
-        </div>
-        <div className="mb-3">
-          <input
-            type="password"
-            name="confirmPassword"
-            value={formData.confirmPassword}
-            onChange={handleChange}
-            className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md focus:outline-none focus:ring-2 focus:ring-white-500"
-            placeholder="Confirm Password"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          className="mt-2 w-full py-2 font-bold bg-red-500 hover:bg-gray-900 rounded-md text-white font-semibold shadow-md"
-        >
-          Reset Password
-        </button>
+    <FormPage title="Choose a new password">
+      <form onSubmit={submit} className="grid gap-5">
+        <label className="field">New password
+          <input className="input" type="password" name="password" autoComplete="new-password" required minLength={8} value={form.password} onChange={change} />
+          <small>At least 8 characters</small>
+        </label>
+        <label className="field">Repeat password
+          <input className="input" type="password" name="confirm" autoComplete="new-password" required value={form.confirm} onChange={change} />
+        </label>
+        {error && <p role="alert" className="text-bad">{error}</p>}
+        <button type="submit" className="btn btn-primary" disabled={busy}>Save password</button>
       </form>
-    </div>
-  </div>
+    </FormPage>
   );
 };
 

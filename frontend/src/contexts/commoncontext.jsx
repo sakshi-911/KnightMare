@@ -1,57 +1,50 @@
-import { createContext, useEffect, useState } from "react";
+import { createContext, useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { toast } from "react-toastify";
+import { setSessionEndHandler } from "../utils/api";
+
 export const commoncontext = createContext();
 
-const ContextProvider = (props) => {
-    const backendUrl = import.meta.env.VITE_BACKEND_URL;
-    const [showNavbar,setShowNavbar] = useState(true);
-    const [token, setToken] = useState(() => localStorage.getItem("token") || null);
-    const [user, setUser] = useState(() => {
-        try {
-            const storedUser = localStorage.getItem("user");
-            return storedUser ? JSON.parse(storedUser) : null;
-        } catch (error) {
-            console.error("Error parsing user data from localStorage:", error);
-            return null;
-        }
+const readUser = () => {
+  try {
+    return JSON.parse(localStorage.getItem("user"));
+  } catch {
+    return null;
+  }
+};
+
+const ContextProvider = ({ children }) => {
+  const [token, setToken] = useState(() => localStorage.getItem("token"));
+  const [user, setUserState] = useState(readUser);
+
+  const setUser = useCallback((next) => {
+    localStorage.setItem("user", JSON.stringify(next));
+    setUserState(next);
+  }, []);
+
+  const signIn = useCallback(({ token, user }) => {
+    localStorage.setItem("token", token);
+    setToken(token);
+    setUser(user);
+  }, [setUser]);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    setToken(null);
+    setUserState(null);
+  }, []);
+
+  // A layout effect, so it is in place before any page sends its first request
+  useLayoutEffect(() => {
+    setSessionEndHandler((expired) => {
+      if (localStorage.getItem("token") !== expired) return;
+      logout();
+      toast.info("Your session has ended. Please log in again.");
     });
+  }, [logout]);
 
-    const logout = () => {
-        setUser(null);
-        setToken(null);
-        localStorage.removeItem("token");
-    };
-
-    useEffect(() => {
-        if (token) {
-            localStorage.setItem("token", token);
-        } else {
-            localStorage.removeItem("token");
-        }
-    }, [token]);
-
-    useEffect(() => {
-        if (user) {
-            localStorage.setItem("user", JSON.stringify(user)); 
-        } else {
-            localStorage.removeItem("user");
-        }
-    }, [user]);
-    const value = {
-        backendUrl,
-        token,
-        setToken,
-        user,
-        setUser,
-        showNavbar,
-        setShowNavbar,
-        logout
-    };
-
-    return (
-        <commoncontext.Provider value={value}>
-            {props.children}
-        </commoncontext.Provider>
-    );
+  const value = useMemo(() => ({ token, user, setUser, signIn, logout }), [token, user, setUser, signIn, logout]);
+  return <commoncontext.Provider value={value}>{children}</commoncontext.Provider>;
 };
 
 export default ContextProvider;

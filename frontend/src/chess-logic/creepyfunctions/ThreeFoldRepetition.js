@@ -1,17 +1,5 @@
-export const checkThreefoldRepetition = (moveHistory) => {
-    if (!moveHistory || moveHistory.length === 0) return false;
-  
-    const positionCounts = {};
-    
-  
-    for (const move of moveHistory) {
-     
-      const fen = move?.fen?.split(' ')[0] || move?.position; 
-      if (!fen) continue;
-      
-      positionCounts[fen] = (positionCounts[fen] || 0) + 1;
-      if (positionCounts[fen] >= 3) return true;
-    }
-  
-    return false;
-  };
+// positionKeys: one key per position reached so far, including the starting one
+export const checkThreefoldRepetition = (positionKeys) => {
+  const latest = positionKeys[positionKeys.length - 1];
+  return positionKeys.filter(key => key === latest).length >= 3;
+};

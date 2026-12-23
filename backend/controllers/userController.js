@@ -1,15 +1,35 @@
-import User from '../models/User.js';
-import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
+import User, { activeStreak } from '../models/User.js';
+import Game from '../models/Game.js';
 import { v2 as cloudinary } from "cloudinary"
 import { OAuth2Client } from "google-auth-library";
 
 const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 import crypto from "crypto";
+import { unlink } from "fs/promises";
 import nodemailer from "nodemailer";
+
+const isText = (value) => typeof value === "string" && value.trim().length > 0;
+const isEmail = (value) => isText(value) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+const MIN_PASSWORD = 8;
+const PASSWORD_MESSAGE = `Password must be at least ${MIN_PASSWORD} characters.`;
+const USERNAME_MESSAGE = "Username must be 3 to 20 letters, numbers, dots, dashes or underscores.";
+const isUsername = (value) => typeof value === "string" && /^[A-Za-z0-9._-]{3,20}$/.test(value);
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+const freeUsername = async (email) => {
+  const base = email.split("@")[0].replace(/[^A-Za-z0-9._-]/g, "").slice(0, 14).padEnd(3, "0");
+  let name = base;
+  while (await User.exists({ username: name })) name = `${base}-${crypto.randomInt(1000, 99999)}`;
+  return name;
+};
 
 export const registerUser = async (req, res) => {
   const { username, email, password } = req.body;
+  if (!isUsername(username)) return res.status(400).json({ success: false, message: USERNAME_MESSAGE });
+  if (!isEmail(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
+  if (typeof password !== "string" || password.length < MIN_PASSWORD) {
+    return res.status(400).json({ success: false, message: PASSWORD_MESSAGE });
+  }
   try {
     const existingUser = await User.findOne({ $or: [{ username }, { email }] });
     if (existingUser) {
@@ -24,11 +44,10 @@ export const registerUser = async (req, res) => {
     });
     await newUser.save();
     const token = newUser.generateAuthToken();
-    const user = await User.findOne({ $or: [{ username }, { email }] });
     res.status(201).json({
       success: true,
       message: "Registration successful",
-      user: user,
+      user: newUser,
       token,
     });
   } catch (error) {
@@ -38,14 +57,20 @@ export const registerUser = async (req, res) => {
 };
 export const loginUser = async (req, res) => {
   const { email, password } = req.body;
+  if (!isText(email) || !isText(password)) {
+    return res.status(400).json({ success: false, message: "Email and password are required." });
+  }
   try {
     const user = await User.findOne({ email });
+    if (user && !user.passwordHash) {
+      return res.status(400).json({ success: false, message: "This account uses Google. Choose \"Sign in with Google\"." });
+    }
     if (!user) {
-      return res.status(400).json({ success: false, message: "Invalid email" });
+      return res.status(400).json({ success: false, message: "Wrong email or password." });
     }
     const isPasswordValid = await user.comparePassword(password);
     if (!isPasswordValid) {
-      return res.status(400).json({ success: false, message: "Invalid password" });
+      return res.status(400).json({ success: false, message: "Wrong email or password." });
     }
     const token = user.generateAuthToken();
     res.status(200).json({
@@ -62,7 +87,7 @@ export const loginUser = async (req, res) => {
 };
 export const googleLogin = async (req, res) => {
   const { token } = req.body;
-  if (!token) {
+  if (!isText(token)) {
     return res.status(400).json({ message: 'Token is required' });
   }
   try {
@@ -71,16 +96,19 @@ export const googleLogin = async (req, res) => {
       audience: process.env.GOOGLE_CLIENT_ID,
     });
     const payload = ticket.getPayload();
-    const { email, name, picture, sub } = payload;
+    const { email, email_verified, sub } = payload;
+    if (!email_verified) {
+      return res.status(401).json({ message: 'Verify your Google email address first.' });
+    }
     let user = await User.findOne({ email });
     if (!user) {
-      user = new User({ username: email.split('@')[0], email, authProvider: "google", profilePicture:"https://res.cloudinary.com/dzqazpfsq/image/upload/v1742382970/zgp1qxjtz2yca3qkbhb3.png", googleId: sub, isVerified: true });
+      user = new User({ username: await freeUsername(email), email, authProvider: "google", profilePicture:"https://res.cloudinary.com/dzqazpfsq/image/upload/v1742382970/zgp1qxjtz2yca3qkbhb3.png", googleId: sub, isVerified: true });
       await user.save();
     } else {
-      // Only update fields if they are different to avoid redundant writes
-      if (user.googleID != sub) {
-        user.googleId = sub }
-      await user.save();
+      if (user.googleId !== sub) {
+        user.googleId = sub;
+        await user.save();
+      }
     }
     const jwtToken = user.generateAuthToken();
 
@@ -93,6 +121,7 @@ export const googleLogin = async (req, res) => {
 
 export const forgotPassword = async (req, res) => {
   const { email } = req.body;
+  if (!isEmail(email)) return res.status(400).json({ success: false, message: "Enter a valid email address." });
   try {
     const user = await User.findOne({ email });
     if (!user) {
@@ -126,6 +155,10 @@ export const forgotPassword = async (req, res) => {
 
 export const resetPassword = async (req, res) => {
   const { token, password } = req.body;
+  if (!isText(token)) return res.status(400).json({ success: false, message: "Invalid or expired token." });
+  if (typeof password !== "string" || password.length < MIN_PASSWORD) {
+    return res.status(400).json({ success: false, message: PASSWORD_MESSAGE });
+  }
   try {
     const user = await User.findOne({
       resetToken: token,
@@ -148,14 +181,10 @@ export const resetPassword = async (req, res) => {
 
 export const sendFeedback = async (req, res) => {
   const { name, email, Feedback } = req.body;
-  if (!name || !email || !Feedback) {
-    return res.status(400).json({ success: false, message: "Enter all the fields." })
+  if (!isText(name) || !isEmail(email) || !isText(Feedback)) {
+    return res.status(400).json({ success: false, message: "Enter your name, a valid email and a message." })
   }
   try {
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found" });
-    }
 
     const transporter = nodemailer.createTransport({
       service: "Gmail",
@@ -164,9 +193,16 @@ export const sendFeedback = async (req, res) => {
         pass: process.env.EMAIL_PASS,
       },
     });
+    await transporter.sendMail({
+      from: process.env.EMAIL_USER,
+      to: process.env.FEEDBACK_EMAIL || process.env.EMAIL_USER,
+      replyTo: email,
+      subject: `KnightMare feedback from ${req.user.username}`,
+      text: `From: ${name} <${email}>\nAccount: ${req.user.username} (${req.user.email})\n\n${Feedback}`,
+    });
     const mailOptions = {
       from: process.env.EMAIL_USER,
-      to: user.email,
+      to: req.user.email,
       subject: "Feedback Sent Successfully",
       html: `<!DOCTYPE html>
       <html>
@@ -219,11 +255,11 @@ export const sendFeedback = async (req, res) => {
           <div class="container">
               <div class="header">Feedback Successfully Sent</div>
               <div class="content">
-                  <p>Dear <span class="highlight">${name}</span>,</p>
+                  <p>Dear <span class="highlight">${escapeHtml(name)}</span>,</p>
                   <p>Thank you for reaching out to the <strong>KnightMare Team</strong>! We have successfully received your feedback.</p>
                   <p><strong>Your Feedback:</strong></p>
                   <blockquote style="background: #f8f8f8; padding: 15px; border-left: 5px solid #e63946;">
-                      ${Feedback}
+                      ${escapeHtml(Feedback)}
                   </blockquote>
                   <p>We truly value your input and will carefully review your message. If necessary, our team will get back to you as soon as possible.</p>
                   <p>Best Regards,</p>
@@ -236,7 +272,8 @@ export const sendFeedback = async (req, res) => {
       </body>
       </html>`,
     };
-    await transporter.sendMail(mailOptions);
+    // The team already has the message, so a failed confirmation is not an error
+    await transporter.sendMail(mailOptions).catch((error) => console.error("Confirmation email failed:", error));
     res.json({ success: true, message: "Feedback successfully sent to the KnightMare team!" });
 
   } catch (error) {
@@ -246,7 +283,6 @@ export const sendFeedback = async (req, res) => {
 };
 
 export const uploadProfilePic = async (req, res) => {
-  const { email } = req.body;
   const image = req.file;
 
   if (!image) {
@@ -254,66 +290,56 @@ export const uploadProfilePic = async (req, res) => {
   }
   try {
     const result = await cloudinary.uploader.upload(image.path, { resource_type: 'image' });
-    const imageUrl = result.secure_url;
-    const user = await User.findOneAndUpdate(
-      { email },
-      { profilePicture: imageUrl },
-      { new: true }
-    );
-
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found." });
-    }
-
-    res.json({ success: true, message: "Profile picture updated successfully!", user });
+    req.user.profilePicture = result.secure_url;
+    await req.user.save();
+    res.json({ success: true, message: "Profile picture updated successfully!", user: req.user });
   } catch (error) {
     console.error("Error updating profile picture:", error);
     res.status(500).json({ success: false, message: "Server error. Please try again later." });
+  } finally {
+    await unlink(image.path).catch(() => {});
   }
 }
 
 export const getUser = async (req, res) => {
-  const token = req.headers.token;
-  const email = req.headers.email;
-  if (!token) {
-    return res.status(401).json({ success: false, message: "No token provided." });
-  }
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const userId = decoded.userId;
-    const user = await User.findOne({email}).select("-passwordHash");
-
-    if (!user) {
-      return res.status(400).json({ success: false, message: "User not found." });
-    }
-    const higherScoreCount = await User.countDocuments({
-      score: { $gt: user.score }
-    });
-    const rank = higherScoreCount + 1;
-    res.json({ success: true, user ,rank });
+    const rank = (await User.countDocuments({ score: { $gt: req.user.score } })) + 1;
+    res.json({ success: true, user: req.user, rank });
   } catch (error) {
     console.error("Error fetching user:", error);
     res.status(500).json({ success: false, message: "Server error. Please try again." });
   }
 };
 
-export const deactivateAccount = async (req, res) => {
-  const { email, password } = req.body;
-  console.log(email, password)
-  if (!email || !password) {
-    return res.status(400).json({ success: false, message: "Email and password are required." });
-  }
+export const changeUsername = async (req, res) => {
+  const { username } = req.body;
+  if (!isUsername(username)) return res.status(400).json({ success: false, message: USERNAME_MESSAGE });
   try {
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res.status(404).json({ success: false, message: "User not found." });
+    if (await User.exists({ username, _id: { $ne: req.user._id } })) {
+      return res.status(400).json({ success: false, message: "That username is taken." });
     }
-    const isPasswordValid = await bcrypt.compare(password, user.passwordHash);
-    if (!isPasswordValid) {
-      return res.status(401).json({ success: false, message: "Invalid password." });
+    req.user.username = username;
+    await req.user.save();
+    res.json({ success: true, message: "Username updated.", user: req.user });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({ success: false, message: "That username is taken." });
     }
-    await User.deleteOne({ email });
-    res.json({ success: true, message: "Account deactivated successfully." });
+    console.error("Error changing username:", error);
+    res.status(500).json({ success: false, message: "Server error. Please try again later." });
+  }
+};
+
+export const deactivateAccount = async (req, res) => {
+  const { password } = req.body;
+  try {
+    // Google accounts have no password, so the signed-in session is the proof
+    if (req.user.passwordHash && !(isText(password) && await req.user.comparePassword(password))) {
+      return res.status(400).json({ success: false, message: "Wrong password." });
+    }
+    await Game.deleteMany({ player: req.user._id });
+    await User.deleteOne({ _id: req.user._id });
+    res.json({ success: true, message: "Account deleted." });
   } catch (error) {
     console.error("Error deactivating account:", error);
     res.status(500).json({ success: false, message: "Server error. Please try again later." });
@@ -322,58 +348,39 @@ export const deactivateAccount = async (req, res) => {
 
 export const getLeaderboard = async (req, res) => {
   try {
-    if (!req.body.user) {
-      return res.status(401).json({
-        success: false,
-        message: 'Not authenticated'
-      });
-    }
+    const page = Math.max(parseInt(req.query.page) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit) || 20, 1), 100);
 
-    const page = parseInt(req.query.page) || 1;
-    const limit = parseInt(req.query.limit) || 20;
-    const skip = (page - 1) * limit;
-
-    const leaderboard = await User.aggregate([
-      { 
-        $sort: { 
-          score: -1,  
-          _id: 1  
-        } 
-      },
-      { $skip: skip },
-      { $limit: limit },
-      {
-        $project: {
-          username: 1,
-          score: 1,
-          gamesPlayed: 1,
-          gamesWon: 1,
-          currentStreak: 1,
-          longestStreak: 1,
-          profilePicture: 1,
-        }
-      }
+    const [users, totalUsers] = await Promise.all([
+      User.find()
+        .sort({ score: -1, _id: 1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select("username score gamesPlayed gamesWon currentStreak secondsPlayed profilePicture dailyActivity"),
+      User.countDocuments(),
     ]);
-    const totalUsers = await User.countDocuments();
-    const totalPages = Math.ceil(totalUsers / limit);
 
-    res.status(200).json({
-      success: true,
-      data: leaderboard,
-      pagination: {
-        page,
-        limit,
-        totalUsers,
-        totalPages,
-        hasNextPage: page < totalPages,
-        hasPreviousPage: page > 1
-      }
+    // Equal scores share a rank, and the next score skips ahead: 1, 2, 2, 4
+    let rank = users.length ? (await User.countDocuments({ score: { $gt: users[0].score } })) + 1 : 1;
+    const data = users.map((user, index) => {
+      if (index > 0 && user.score !== users[index - 1].score) rank = (page - 1) * limit + index + 1;
+      return {
+        _id: user._id,
+        rank,
+        username: user.username,
+        profilePicture: user.profilePicture,
+        score: user.score,
+        gamesPlayed: user.gamesPlayed,
+        gamesWon: user.gamesWon,
+        secondsPlayed: user.secondsPlayed,
+        currentStreak: activeStreak(user.currentStreak, user.dailyActivity.at(-1)?.date),
+      };
     });
+
+    const totalPages = Math.max(Math.ceil(totalUsers / limit), 1);
+    res.json({ success: true, data, pagination: { page, limit, totalUsers, totalPages } });
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      message: 'Failed to fetch leaderboard',
-      error: error.message
-    });
+    console.error("Error fetching leaderboard:", error);
+    res.status(500).json({ success: false, message: "Failed to fetch leaderboard" });
   }
 };
