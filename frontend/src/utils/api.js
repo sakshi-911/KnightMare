@@ -2,6 +2,9 @@ import axios from 'axios';
 
 export const api = axios.create({ baseURL: `${import.meta.env.VITE_BACKEND_URL}/api` });
 
+// Free hosting puts the server to sleep, so start waking it as soon as the site opens
+api.get('/health').catch(() => {});
+
 let onSessionEnd = () => {};
 export const setSessionEndHandler = (handler) => { onSessionEnd = handler; };
 
@@ -20,4 +23,4 @@ api.interceptors.response.use(undefined, (error) => {
 });
 
 export const errorMessage = (error) =>
-  error.response?.data?.message || "Can't reach the server. Check your connection and try again.";
+  error.response?.data?.message || "Can't reach the server. It may be waking up, so try again in a minute.";

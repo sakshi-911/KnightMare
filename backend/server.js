@@ -14,6 +14,8 @@ app.use(express.json());
 app.use(cors());
 app.use(cookieParser());
 
+// Lets the website wake a sleeping server before anyone logs in
+app.get("/api/health", (req, res) => res.json({ success: true }));
 app.use("/api/auth", authRoutes);
 app.use("/api/games", gameRoutes);
 

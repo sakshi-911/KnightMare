@@ -90,12 +90,18 @@ export const googleLogin = async (req, res) => {
   if (!isText(token)) {
     return res.status(400).json({ message: 'Token is required' });
   }
+  let payload;
   try {
     const ticket = await client.verifyIdToken({
       idToken: token,
       audience: process.env.GOOGLE_CLIENT_ID,
     });
-    const payload = ticket.getPayload();
+    payload = ticket.getPayload();
+  } catch (error) {
+    console.error('Google sign-in rejected:', error.message || error);
+    return res.status(401).json({ message: "Google sign-in could not be confirmed. Please try again." });
+  }
+  try {
     const { email, email_verified, sub } = payload;
     if (!email_verified) {
       return res.status(401).json({ message: 'Verify your Google email address first.' });
@@ -114,8 +120,8 @@ export const googleLogin = async (req, res) => {
 
     res.status(200).json({ message: 'Login successful', token: jwtToken, user });
   } catch (error) {
-    console.error('Error verifying Google token:', error.message || error);
-    res.status(401).json({ message: 'Invalid token' });
+    console.error('Google sign-in failed on the server:', error.message || error);
+    res.status(500).json({ message: "Something went wrong on the server. Please try again." });
   }
 };
 
